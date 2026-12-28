@@ -1,0 +1,661 @@
+
+instrument {
+    name = "QMS ELLIOTT STRUCTURAL PRO V4",
+    short_name = "QMS ELLIOTT V4",
+    overlay = true
+}
+
+input_group {
+    "Pivos Elliott",
+    periodo = input(5, "Confirmacao dos pivos", input.integer, 2, 15)
+}
+
+input_group {
+    "Filtros",
+    projecao_onda3 = input(1.618, "Forca da onda 3", input.double, 1.0, 3.0),
+    retracao_minima = input(38, "Retracao minima (%)", input.integer, 20, 80),
+    retracao_maxima = input(85, "Retracao maxima (%)", input.integer, 50, 99)
+}
+
+input_group {
+    "Cores",
+    alta = input {
+        default = "#2196FF",
+        type = input.color
+    },
+    baixa = input {
+        default = "#A020F0",
+        type = input.color
+    },
+    forte_alta = input {
+        default = "#00FF66",
+        type = input.color
+    },
+    forte_baixa = input {
+        default = "#FF3030",
+        type = input.color
+    },
+    cor_abc = input {
+        default = "#FFD700",
+        type = input.color
+    },
+    cor_diagonal = input {
+        default = "#FF8C00",
+        type = input.color
+    }
+}
+
+-- =========================================
+-- 1. IDENTIFICACAO DOS PIVOS
+-- =========================================
+
+janela = periodo * 2 + 1
+
+topo_bruto =
+    high[periodo] == highest(high, janela)
+
+fundo_bruto =
+    low[periodo] == lowest(low, janela)
+
+topo = topo_bruto and not fundo_bruto
+fundo = fundo_bruto and not topo_bruto
+
+-- =========================================
+-- 2. MEMORIA DOS PIVOS
+-- =========================================
+
+p0 = make_series()
+p1 = make_series()
+p2 = make_series()
+p3 = make_series()
+p4 = make_series()
+p5 = make_series()
+p6 = make_series()
+p7 = make_series()
+p8 = make_series()
+
+tipo = make_series()
+ultimo_preco = make_series()
+contador = make_series()
+
+fase_evento = make_series()
+tipo_evento = make_series()
+
+valid_impulso = make_series()
+direcao_impulso = make_series()
+
+p0:set(nz(p0[1], 0))
+p1:set(nz(p1[1], 0))
+p2:set(nz(p2[1], 0))
+p3:set(nz(p3[1], 0))
+p4:set(nz(p4[1], 0))
+p5:set(nz(p5[1], 0))
+p6:set(nz(p6[1], 0))
+p7:set(nz(p7[1], 0))
+p8:set(nz(p8[1], 0))
+
+fase_evento:set(-1)
+tipo_evento:set(0)
+
+tipo_ant = nz(tipo[1], 0)
+preco_ant = nz(ultimo_preco[1], 0)
+contador_ant = nz(contador[1], -1)
+
+-- =========================================
+-- 3. ALTERNANCIA E ATUALIZACAO DOS PIVOS
+-- =========================================
+
+novo_topo = topo and tipo_ant ~= 1
+novo_fundo = fundo and tipo_ant ~= -1
+
+substituir_topo =
+    topo and tipo_ant == 1 and
+    high[periodo] > preco_ant
+
+substituir_fundo =
+    fundo and tipo_ant == -1 and
+    low[periodo] < preco_ant
+
+if substituir_topo then
+    ultimo_preco:set(high[periodo])
+    p8:set(high[periodo])
+end
+
+if substituir_fundo then
+    ultimo_preco:set(low[periodo])
+    p8:set(low[periodo])
+end
+
+-- =========================================
+-- 4. REGISTRO DOS PIVOS
+-- =========================================
+
+if novo_topo or novo_fundo then
+
+    valor_novo = iff(
+        novo_topo,
+        high[periodo],
+        low[periodo]
+    )
+
+    tipo_novo = iff(novo_topo, 1, -1)
+
+    p0:set(nz(p1[1], 0))
+    p1:set(nz(p2[1], 0))
+    p2:set(nz(p3[1], 0))
+    p3:set(nz(p4[1], 0))
+    p4:set(nz(p5[1], 0))
+    p5:set(nz(p6[1], 0))
+    p6:set(nz(p7[1], 0))
+    p7:set(nz(p8[1], 0))
+    p8:set(valor_novo)
+
+    ultimo_preco:set(valor_novo)
+    tipo:set(tipo_novo)
+
+    novo_contador = contador_ant + 1
+    contador:set(novo_contador)
+
+    fase = novo_contador -
+        floor(novo_contador / 9) * 9
+
+    fase_evento:set(fase)
+    tipo_evento:set(tipo_novo)
+
+end
+
+-- =========================================
+-- 5. LEITURA DOS PIVOS
+-- =========================================
+
+a0 = get_value(p0, 0)
+a1 = get_value(p1, 0)
+a2 = get_value(p2, 0)
+a3 = get_value(p3, 0)
+a4 = get_value(p4, 0)
+a5 = get_value(p5, 0)
+a6 = get_value(p6, 0)
+a7 = get_value(p7, 0)
+a8 = get_value(p8, 0)
+
+fase_atual = get_value(fase_evento, -1)
+
+-- =========================================
+-- 6. TAMANHO DAS PERNADAS
+-- =========================================
+
+w1 = abs(a1 - a0)
+w2 = abs(a2 - a1)
+w3 = abs(a3 - a2)
+w4 = abs(a4 - a3)
+w5 = abs(a5 - a4)
+
+-- =========================================
+-- 7. VALIDACAO DO IMPULSO CONVENCIONAL
+-- =========================================
+
+impulso_alta =
+    a1 > a0 and
+    a2 > a0 and
+    a3 > a1 and
+    a4 > a1 and
+    a5 > a3 and
+    w3 >= min(w1, w5)
+
+impulso_baixa =
+    a1 < a0 and
+    a2 < a0 and
+    a3 < a1 and
+    a4 < a1 and
+    a5 < a3 and
+    w3 >= min(w1, w5)
+
+if novo_topo or novo_fundo then
+
+    if fase_atual == 5 then
+
+        if impulso_alta then
+            valid_impulso:set(1)
+            direcao_impulso:set(1)
+
+        elseif impulso_baixa then
+            valid_impulso:set(1)
+            direcao_impulso:set(-1)
+
+        else
+            valid_impulso:set(0)
+            direcao_impulso:set(0)
+        end
+
+    end
+
+end
+
+-- =========================================
+-- 8. FORCA DA ONDA 3
+-- =========================================
+
+onda3_alta_forte =
+    fase_atual == 3 and
+    a3 > a2 and
+    w1 > 0 and
+    w3 >= w1 * projecao_onda3
+
+onda3_baixa_forte =
+    fase_atual == 3 and
+    a3 < a2 and
+    w1 > 0 and
+    w3 >= w1 * projecao_onda3
+
+-- =========================================
+-- 9. LEADING DIAGONAL CANDIDATA
+-- =========================================
+
+-- Diagonal de inicio:
+-- exige cinco movimentos alternados,
+-- sobreposicao da onda 4 e convergencia.
+
+leading_alta =
+    fase_atual == 5 and
+    a1 > a0 and
+    a2 > a0 and
+    a3 > a1 and
+    a4 < a1 and
+    a4 > a2 and
+    a5 > a3 and
+    w3 < w1 and
+    w5 < w3
+
+leading_baixa =
+    fase_atual == 5 and
+    a1 < a0 and
+    a2 < a0 and
+    a3 < a1 and
+    a4 > a1 and
+    a4 < a2 and
+    a5 < a3 and
+    w3 < w1 and
+    w5 < w3
+
+-- =========================================
+-- 10. ENDING DIAGONAL CANDIDATA
+-- =========================================
+
+-- Diagonal terminal:
+-- estrutura sobreposta e convergente.
+
+ending_alta =
+    fase_atual == 5 and
+    a1 > a0 and
+    a2 > a0 and
+    a3 > a1 and
+    a4 < a1 and
+    a4 > a2 and
+    a5 > a3 and
+    w3 < w1 and
+    w5 < w3
+
+ending_baixa =
+    fase_atual == 5 and
+    a1 < a0 and
+    a2 < a0 and
+    a3 < a1 and
+    a4 > a1 and
+    a4 < a2 and
+    a5 < a3 and
+    w3 < w1 and
+    w5 < w3
+
+-- =========================================
+-- 11. DIAGONAIS EXPANSIVAS CANDIDATAS
+-- =========================================
+
+expansiva_alta =
+    fase_atual == 5 and
+    a1 > a0 and
+    a2 > a0 and
+    a3 > a1 and
+    a4 < a1 and
+    a4 > a2 and
+    a5 > a3 and
+    w3 > w1 and
+    w5 > w3
+
+expansiva_baixa =
+    fase_atual == 5 and
+    a1 < a0 and
+    a2 < a0 and
+    a3 < a1 and
+    a4 > a1 and
+    a4 < a2 and
+    a5 < a3 and
+    w3 > w1 and
+    w5 > w3
+
+-- =========================================
+-- 12. CORRECAO ABC
+-- =========================================
+
+direcao_validada =
+    get_value(direcao_impulso, 0)
+
+impulso_confirmado =
+    get_value(valid_impulso, 0)
+
+correcao_A_alta =
+    fase_atual == 6 and
+    impulso_confirmado == 1 and
+    direcao_validada == 1 and
+    a6 < a5
+
+correcao_A_baixa =
+    fase_atual == 6 and
+    impulso_confirmado == 1 and
+    direcao_validada == -1 and
+    a6 > a5
+
+correcao_B_alta =
+    fase_atual == 7 and
+    impulso_confirmado == 1 and
+    direcao_validada == 1 and
+    a7 > a6 and
+    a7 < a5
+
+correcao_B_baixa =
+    fase_atual == 7 and
+    impulso_confirmado == 1 and
+    direcao_validada == -1 and
+    a7 < a6 and
+    a7 > a5
+
+correcao_C_alta =
+    fase_atual == 8 and
+    impulso_confirmado == 1 and
+    direcao_validada == 1 and
+    a8 < a6
+
+correcao_C_baixa =
+    fase_atual == 8 and
+    impulso_confirmado == 1 and
+    direcao_validada == -1 and
+    a8 > a6
+
+-- =========================================
+-- 13. MARCACAO DAS ONDAS 1 A 5
+-- =========================================
+
+plot_shape(
+    novo_topo and fase_atual == 1,
+    "ONDA 1",
+    shape_style.triangledown,
+    shape_size.small,
+    alta,
+    shape_location.abovebar,
+    -periodo,
+    "1"
+)
+
+plot_shape(
+    novo_fundo and fase_atual == 1,
+    "ONDA 1",
+    shape_style.triangleup,
+    shape_size.small,
+    baixa,
+    shape_location.belowbar,
+    -periodo,
+    "1"
+)
+
+plot_shape(
+    novo_topo and fase_atual == 2,
+    "ONDA 2",
+    shape_style.triangledown,
+    shape_size.small,
+    alta,
+    shape_location.abovebar,
+    -periodo,
+    "2"
+)
+
+plot_shape(
+    novo_fundo and fase_atual == 2,
+    "ONDA 2",
+    shape_style.triangleup,
+    shape_size.small,
+    baixa,
+    shape_location.belowbar,
+    -periodo,
+    "2"
+)
+
+plot_shape(
+    novo_topo and fase_atual == 3 and not onda3_alta_forte,
+    "ONDA 3",
+    shape_style.triangledown,
+    shape_size.normal,
+    alta,
+    shape_location.abovebar,
+    -periodo,
+    "3"
+)
+
+plot_shape(
+    novo_fundo and fase_atual == 3 and not onda3_baixa_forte,
+    "ONDA 3",
+    shape_style.triangleup,
+    shape_size.normal,
+    baixa,
+    shape_location.belowbar,
+    -periodo,
+    "3"
+)
+
+plot_shape(
+    novo_topo and onda3_alta_forte,
+    "ONDA 3 ALTA FORTE",
+    shape_style.triangledown,
+    shape_size.large,
+    forte_alta,
+    shape_location.abovebar,
+    -periodo,
+    "3 FORTE"
+)
+
+plot_shape(
+    novo_fundo and onda3_baixa_forte,
+    "ONDA 3 BAIXA FORTE",
+    shape_style.triangleup,
+    shape_size.large,
+    forte_baixa,
+    shape_location.belowbar,
+    -periodo,
+    "3 FORTE"
+)
+
+plot_shape(
+    novo_topo and fase_atual == 4,
+    "ONDA 4",
+    shape_style.triangledown,
+    shape_size.small,
+    alta,
+    shape_location.abovebar,
+    -periodo,
+    "4"
+)
+
+plot_shape(
+    novo_fundo and fase_atual == 4,
+    "ONDA 4",
+    shape_style.triangleup,
+    shape_size.small,
+    baixa,
+    shape_location.belowbar,
+    -periodo,
+    "4"
+)
+
+plot_shape(
+    novo_topo and fase_atual == 5,
+    "ONDA 5",
+    shape_style.triangledown,
+    shape_size.small,
+    alta,
+    shape_location.abovebar,
+    -periodo,
+    "5"
+)
+
+plot_shape(
+    novo_fundo and fase_atual == 5,
+    "ONDA 5",
+    shape_style.triangleup,
+    shape_size.small,
+    baixa,
+    shape_location.belowbar,
+    -periodo,
+    "5"
+)
+
+-- =========================================
+-- 14. MARCACAO DAS CORRECOES ABC
+-- =========================================
+
+plot_shape(
+    novo_topo and correcao_A_alta,
+    "ONDA A",
+    shape_style.triangledown,
+    shape_size.small,
+    cor_abc,
+    shape_location.abovebar,
+    -periodo,
+    "A"
+)
+
+plot_shape(
+    novo_fundo and correcao_A_baixa,
+    "ONDA A",
+    shape_style.triangleup,
+    shape_size.small,
+    cor_abc,
+    shape_location.belowbar,
+    -periodo,
+    "A"
+)
+
+plot_shape(
+    novo_topo and correcao_B_baixa,
+    "ONDA B",
+    shape_style.triangledown,
+    shape_size.small,
+    cor_abc,
+    shape_location.abovebar,
+    -periodo,
+    "B"
+)
+
+plot_shape(
+    novo_fundo and correcao_B_alta,
+    "ONDA B",
+    shape_style.triangleup,
+    shape_size.small,
+    cor_abc,
+    shape_location.belowbar,
+    -periodo,
+    "B"
+)
+
+plot_shape(
+    novo_topo and correcao_C_baixa,
+    "ONDA C",
+    shape_style.triangledown,
+    shape_size.large,
+    cor_abc,
+    shape_location.abovebar,
+    -periodo,
+    "C"
+)
+
+plot_shape(
+    novo_fundo and correcao_C_alta,
+    "ONDA C",
+    shape_style.triangleup,
+    shape_size.large,
+    cor_abc,
+    shape_location.belowbar,
+    -periodo,
+    "C"
+)
+
+-- =========================================
+-- 15. MARCACAO DAS DIAGONAIS
+-- =========================================
+
+plot_shape(
+    novo_topo and leading_alta,
+    "LEADING DIAGONAL ALTA CANDIDATA",
+    shape_style.triangledown,
+    shape_size.large,
+    cor_diagonal,
+    shape_location.abovebar,
+    -periodo,
+    "LEADING?"
+)
+
+plot_shape(
+    novo_fundo and leading_baixa,
+    "LEADING DIAGONAL BAIXA CANDIDATA",
+    shape_style.triangleup,
+    shape_size.large,
+    cor_diagonal,
+    shape_location.belowbar,
+    -periodo,
+    "LEADING?"
+)
+
+plot_shape(
+    novo_topo and ending_alta,
+    "ENDING DIAGONAL ALTA CANDIDATA",
+    shape_style.triangledown,
+    shape_size.large,
+    forte_alta,
+    shape_location.abovebar,
+    -periodo,
+    "ENDING?"
+)
+
+plot_shape(
+    novo_fundo and ending_baixa,
+    "ENDING DIAGONAL BAIXA CANDIDATA",
+    shape_style.triangleup,
+    shape_size.large,
+    forte_baixa,
+    shape_location.belowbar,
+    -periodo,
+    "ENDING?"
+)
+
+-- =========================================
+-- 16. DIAGONAIS EXPANSIVAS
+-- =========================================
+
+plot_shape(
+    novo_topo and expansiva_alta,
+    "DIAGONAL EXPANSIVA ALTA",
+    shape_style.triangledown,
+    shape_size.large,
+    cor_diagonal,
+    shape_location.abovebar,
+    -periodo,
+    "EXPANSIVA"
+)
+
+plot_shape(
+    novo_fundo and expansiva_baixa,
+    "DIAGONAL EXPANSIVA BAIXA",
+    shape_style.triangleup,
+    shape_size.large,
+    cor_diagonal,
+    shape_location.belowbar,
+    -periodo,
+    "EXPANSIVA"
+)
